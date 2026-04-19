@@ -9,7 +9,9 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 
 public class MineManager {
@@ -21,10 +23,12 @@ public class MineManager {
     private final NamespacedKey mineOwnerKey;
     private final NamespacedKey mineItemKey;
     private final NamespacedKey saperkaItemKey;
+    private final NamespacedKey saperkaUsesKey;
 
     // Settings
     private static final double TRIGGER_RADIUS = 0.8;
     private static final double SAPERKA_RANGE = 15.0;
+    private static final int SAPERKA_MAX_USES = 5;
     private static final float EXPLOSION_POWER = 4.0f;         // TNT-level block destruction
     private static final double EXTRA_DAMAGE_MAX = 16.0;        // Extra damage at point-blank (8 hearts)
     private static final double EXTRA_DAMAGE_RADIUS = 6.0;      // Crystal-like damage radius
@@ -35,6 +39,7 @@ public class MineManager {
         this.mineOwnerKey = new NamespacedKey(plugin, "minus_owner");
         this.mineItemKey = new NamespacedKey(plugin, "minus_mine_item");
         this.saperkaItemKey = new NamespacedKey(plugin, "minus_saperka");
+        this.saperkaUsesKey = new NamespacedKey(plugin, "minus_saperka_uses");
     }
 
     // ─── Item Creation ──────────────────────────────────────
@@ -62,26 +67,67 @@ public class MineManager {
     }
 
     /**
-     * Creates the Saperka (mine detector) item.
+     * Creates the Saperka (mine detector) item with 5 uses.
      */
     public ItemStack createSaperkaItem() {
         ItemStack item = new ItemStack(Material.GOLDEN_SHOVEL, 1);
         ItemMeta meta = item.getItemMeta();
         meta.setDisplayName("§e§lСапёрка");
-        meta.setLore(Arrays.asList(
+        meta.setLore(buildSaperkaLore(SAPERKA_MAX_USES));
+        meta.setUnbreakable(true);
+        PersistentDataContainer pdc = meta.getPersistentDataContainer();
+        pdc.set(saperkaItemKey, PersistentDataType.BOOLEAN, true);
+        pdc.set(saperkaUsesKey, PersistentDataType.INTEGER, SAPERKA_MAX_USES);
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    /**
+     * Builds the lore for the Saperka showing remaining uses.
+     */
+    private List<String> buildSaperkaLore(int usesLeft) {
+        String bar = "§a";
+        for (int i = 0; i < SAPERKA_MAX_USES; i++) {
+            if (i == usesLeft) bar += "§c";
+            bar += "■";
+        }
+        return Arrays.asList(
                 "",
                 "§7Металлоискатель для мин",
                 "",
                 "§e❖ §7Держите в руке для поиска",
+                "§e❖ §7ПКМ по блоку — обезвредить мину",
                 "§e❖ §7Обнаруживает мины в радиусе §e15 §7блоков",
                 "§e❖ §cНе обнаруживает капканы",
                 "",
-                "§8Держите в руке — поиск мин"
-        ));
-        meta.setUnbreakable(true);
-        meta.getPersistentDataContainer().set(saperkaItemKey, PersistentDataType.BOOLEAN, true);
+                "§7Прочность: " + bar + " §8(" + usesLeft + "/" + SAPERKA_MAX_USES + ")",
+                "§c⚠ §7Промах = -1 прочность!"
+        );
+    }
+
+    /**
+     * Returns remaining uses of a Saperka item.
+     */
+    public int getSaperkaUses(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) return 0;
+        Integer uses = item.getItemMeta().getPersistentDataContainer()
+                .get(saperkaUsesKey, PersistentDataType.INTEGER);
+        return uses != null ? uses : 0;
+    }
+
+    /**
+     * Damages the Saperka by 1 use. Returns remaining uses.
+     * If uses reach 0, the item should be destroyed by the caller.
+     */
+    public int damageSaperka(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) return 0;
+        ItemMeta meta = item.getItemMeta();
+        int uses = getSaperkaUses(item);
+        int remaining = Math.max(0, uses - 1);
+        meta.getPersistentDataContainer().set(saperkaUsesKey, PersistentDataType.INTEGER, remaining);
+        meta.setLore(buildSaperkaLore(remaining));
         item.setItemMeta(meta);
-        return item;
+        return remaining;
     }
 
     // ─── Item Checks ────────────────────────────────────────
@@ -184,6 +230,20 @@ public class MineManager {
     }
 
     // ─── Saperka (Mine Detector) ────────────────────────────
+
+    /**
+     * Finds a mine ArmorStand at the exact block location (for defusing).
+     * Checks the block above the given location (where mines are placed).
+     */
+    public ArmorStand findMineAtBlock(Location blockAbove) {
+        Location center = blockAbove.getBlock().getLocation().add(0.5, 0, 0.5);
+        for (Entity entity : center.getWorld().getNearbyEntities(center, 0.6, 0.6, 0.6)) {
+            if (entity instanceof ArmorStand stand && isMine(stand)) {
+                return stand;
+            }
+        }
+        return null;
+    }
 
     /**
      * Finds the nearest mine ArmorStand within radius of the given location.
