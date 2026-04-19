@@ -1,0 +1,19 @@
+name: Minus
+version: ${project.version}
+main: com.minus.MinusPlugin
+api-version: '1.21'
+description: Invisible landmine plugin with Saperka mine detector
+
+commands:
+  minus:
+    description: Mine management commands
+    usage: /minus <give|saperka|clear> [args]
+    permission: minus.admin
+
+permissions:
+  minus.admin:
+    description: Admin access — give/clear mines and saperka
+    default: op
+  minus.use:
+    description: Permission to place mines
+    default: true
